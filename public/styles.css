@@ -363,3 +363,13 @@ h3 { font-weight: 600; }
   .contact-form { padding: 22px; }
 }
 .js .contact-form.reveal.in:hover, .contact-form:hover { transform: none; box-shadow: none; }
+
+/* Services: 3 x 2 on wide screens */
+@media (min-width: 900px) {
+  .services-grid { grid-template-columns: repeat(3, 1fr); }
+}
+.ai-approach { margin-top: 40px; padding: 28px 30px; border-radius: 16px; background: var(--deep); color: #FFFFFF; }
+.ai-approach h3 { margin: 0 0 16px; font-size: 22px; color: #FFFFFF; }
+.ai-approach .points li { color: #E4EAFB; }
+.ai-approach .points strong { color: #FFFFFF; }
+.ai-approach .points li::before { background: var(--yellow); }
