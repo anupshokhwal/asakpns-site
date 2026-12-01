@@ -207,6 +207,51 @@ export default {
       if (request.method !== 'POST') return json(405, { ok: false, error: 'Method not allowed' });
       return handleContact(request, env, ctx);
     }
+    if (isIndiaOnly(url.pathname)) {
+      // Cloudflare sets request.cf.country from the visitor's IP address.
+      // VPNs can get around this, so it is a filter, not security.
+      if (request.cf?.country !== 'IN') return indiaOnlyNotice();
+      const res = await env.ASSETS.fetch(request);
+      const out = new Response(res.body, res);
+      out.headers.set('Cache-Control', 'private, no-store');
+      out.headers.set('X-Robots-Tag', 'noindex');
+      return out;
+    }
     return env.ASSETS.fetch(request);
   },
 };
+
+// Pages under /india/ are shown only to visitors in India.
+function isIndiaOnly(pathname) {
+  return pathname === '/india' || pathname.startsWith('/india/');
+}
+
+function indiaOnlyNotice() {
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Available in India only | ASAKPNS</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F6F7FB;color:#16201C}
+  main{max-width:440px;padding:32px 28px;text-align:center}
+  h1{font-size:22px;margin:0 0 12px}
+  p{line-height:1.6;color:#4A5568;margin:0 0 20px}
+  a{display:inline-block;padding:10px 18px;border-radius:10px;background:#0A4BF7;color:#fff;text-decoration:none;font-weight:600}
+</style></head>
+<body><main>
+  <h1>This page is available in India only</h1>
+  <p>It looks like you're visiting from outside India. Everything else on our website is open to everyone.</p>
+  <a href="/">Go to asakpns.com</a>
+</main></body></html>`;
+  return new Response(html, {
+    status: 403,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+}
