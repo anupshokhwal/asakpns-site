@@ -56,6 +56,33 @@ async function verifyTurnstile(env, token, ip) {
   return { ok: true, reason: '' };
 }
 
+// Sales-pitch spam that gets past Turnstile (typed in by people paid to fill
+// in contact forms): lead lists, SEO/backlink offers, "rank on page 1" etc.
+// A message that matches is still delivered, but its subject is tagged
+// [Likely spam] and no thank-you email is sent, so a real enquiry that
+// happens to match is never lost. Each pattern adds 1; a score of 2 or more,
+// or one strong match (2 points), flags the message.
+const SPAM_PATTERNS = [
+  [/\b\d+(\.\d+)?\s*(million|m|k)\+?\s*(b2b\s*)?(leads|emails|email\s+addresses)\b/i, 2],
+  [/\bb2b\s+(leads|data(base)?|contacts|email\s+list)/i, 2],
+  [/\b(apollo|zoominfo|lusha|cognism|seamless\.ai)\b/i, 1],
+  [/\b(leads?|email|mailing)\s+(database|lists?\s+for\s+sale)\b|\bbuy\s+(an?\s+)?(email|leads?)\s+list/i, 1],
+  [/\bverified\s+(emails?|contacts|leads|phone)/i, 1],
+  [/\b(backlinks?|guest\s+posts?|link\s+building|da\s*\/?\s*pa|domain\s+authority)\b/i, 1],
+  [/\b(first|1st)\s+page\s+(of|on)\s+google\b|\brank(ing)?\s+(on|in)\s+(the\s+)?(first|top|1st)\b/i, 1],
+  [/\b(seo|link|web\s*design)\s+(agency|expert|services?)\b/i, 1],
+  [/\b(limited[-\s]time|don['’]t miss out|act now|special offer)\b/i, 1],
+  [/docs\.google\.com\/spreadsheets|bit\.ly\/|tinyurl\.com\//i, 1],
+  [/\bunsubscribe\b|\breply\s+(with\s+)?["“]?(stop|no|remove)\b/i, 1],
+];
+
+function spamScore(data) {
+  const text = [data.name, data.company, data.message].join('\n');
+  let score = 0;
+  for (const [re, points] of SPAM_PATTERNS) if (re.test(text)) score += points;
+  return score;
+}
+
 async function handleContact(request, env, ctx) {
   let form;
   try {
@@ -90,8 +117,14 @@ async function handleContact(request, env, ctx) {
     return json(400, { ok: false, error: 'Please check your email address.' });
   }
 
+  const score = spamScore(data);
+  const likelySpam = score >= 2;
+  if (likelySpam) console.warn('contact form: likely spam, score', score);
+
   const text = [
-    'New enquiry from the asakpns.com contact form',
+    likelySpam
+      ? 'New enquiry from the asakpns.com contact form (looks like a sales pitch; no thank-you email was sent)'
+      : 'New enquiry from the asakpns.com contact form',
     '',
     `Name:      ${data.name}`,
     `Email:     ${data.email}`,
@@ -114,7 +147,7 @@ async function handleContact(request, env, ctx) {
       fromName: 'ASAKPNS website',
       to,
       replyTo: data.email,
-      subject: `Website enquiry from ${data.name}`,
+      subject: `${likelySpam ? '[Likely spam] ' : ''}Website enquiry from ${data.name}`,
       text,
       domain: 'asakpns.com',
     });
@@ -137,7 +170,8 @@ async function handleContact(request, env, ctx) {
   // Thank-you email to the visitor. Fixed wording only (nothing they typed is
   // echoed back), so the form cannot be used to send spam to other people.
   // Sent after the response; a failure here does not affect the enquiry.
-  ctx.waitUntil(sendConfirmation(env, data.email).catch((err) => {
+  // Skipped for likely spam, so spammers get no proof the address is read.
+  if (!likelySpam) ctx.waitUntil(sendConfirmation(env, data.email).catch((err) => {
     console.error('confirmation email failed:', err && err.message);
   }));
 
